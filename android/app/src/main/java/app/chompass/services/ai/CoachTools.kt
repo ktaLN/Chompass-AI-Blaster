@@ -2,10 +2,15 @@ package app.chompass.services.ai
 
 import app.chompass.models.BodyFatEntry
 import app.chompass.models.FoodEntry
+import app.chompass.models.FoodGroundingProvenance
 import app.chompass.models.FoodSource
 import app.chompass.models.MealType
+import app.chompass.models.NutrientBasis
+import app.chompass.models.NutrientSourceKind
 import app.chompass.models.WaterEntry
 import app.chompass.models.WeightEntry
+import app.chompass.services.grounding.DatabaseSearchResult
+import app.chompass.services.grounding.FoodDatabaseSearch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -13,6 +18,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import app.chompass.models.UnitFormat
+import kotlin.math.roundToInt
 
 /**
  * A write action the coach LLM proposed via a `propose_log_*` tool call, held
@@ -42,12 +48,28 @@ class CoachTools(
     private val weights: List<WeightEntry>,
     private val bodyFats: List<BodyFatEntry>,
     private val foods: List<FoodEntry>,
-    private val foodAnalysisService: FoodAnalysisService
+    private val foodAnalysisService: FoodAnalysisService,
+    /** App food search (OFF + offline USDA/Swiss). Null in tests that don't wire it. */
+    private val foodSearch: FoodDatabaseSearch? = null,
+    /**
+     * Candidate cache shared across turns (owned by ChatService). A pick made
+     * after the search must still resolve, so this outlives one sendMessage.
+     */
+    private val searchCache: MutableMap<String, DatabaseSearchResult> = LinkedHashMap(),
 ) {
     /** Set by the most recent `propose_log_*` call in the current turn, if any.
      *  Capped at one pending proposal per turn — a later call simply replaces it. */
     var lastProposal: CoachProposal? = null
         private set
+
+    /**
+     * Candidates returned by the last `search_food_app` call, keyed by the
+     * opaque `id` handed to the model. `propose_log_food` resolves a pick back
+     * to a real row here; the cache also makes a repeated identical search in
+     * the same turn free (Prompt: "two equal calls reuse the result").
+     */
+    private var lastSearchQuery: String? = null
+    private var lastSearchIds: List<String> = emptyList()
 
     suspend fun execute(name: String, args: JSONObject): String = when (name) {
         "get_data_summary" -> getDataSummary()
@@ -55,6 +77,8 @@ class CoachTools(
         "get_body_fat_history" -> getBodyFatHistory(args)
         "get_calorie_totals" -> getCalorieTotals(args)
         "get_food_entries" -> getFoodEntries(args)
+        "search_food_app" -> searchFoodApp(args)
+        "create_custom_food" -> createCustomFood(args)
         "propose_log_food" -> proposeLogFood(args)
         "propose_log_weight" -> proposeLogWeight(args)
         "propose_log_water" -> proposeLogWater(args)
@@ -209,32 +233,228 @@ class CoachTools(
         }.toString()
     }
 
+    // MARK: - Food database search (read-only)
+
+    /**
+     * Search the app's own food databases (Open Food Facts live + bundled USDA
+     * and Swiss offline indexes) and return normalized *per-100 g* candidates.
+     * The model must present these and let the user pick; it must never invent
+     * macros for an item that exists here. Returns an empty list (not an error)
+     * when nothing matches, so the model can offer a custom food instead.
+     */
+    private suspend fun searchFoodApp(args: JSONObject): String {
+        val query = args.optString("query").trim()
+        if (query.isEmpty()) return jsonError("search_food_app requires a non-empty 'query'.")
+        val limit = args.optInt("limit", 5).coerceIn(1, 20)
+        val search = foodSearch
+            ?: return JSONObject().put("query", query).put("candidates", JSONArray()).toString()
+
+        // Reuse the previous result for an identical query in the same turn.
+        if (query == lastSearchQuery && lastSearchIds.isNotEmpty()) {
+            val cached = JSONArray()
+            for (id in lastSearchIds) {
+                searchCache[id]?.let { cached.put(candidateJson(id, it)) }
+            }
+            return JSONObject().put("query", query).put("candidates", cached).toString()
+        }
+
+        val results = try {
+            search.search(
+                query = query,
+                sources = setOf(
+                    FoodDatabaseSearch.Source.OPEN_FOOD_FACTS,
+                    FoodDatabaseSearch.Source.USDA,
+                    FoodDatabaseSearch.Source.SWISS,
+                ),
+                limit = limit,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return JSONObject().put("query", query).put("candidates", JSONArray())
+                .put("error", "Food search failed: ${e.localizedMessage ?: "unreachable"}")
+                .toString()
+        }
+
+        searchCache.clear()
+        lastSearchIds = emptyList()
+        val arr = JSONArray()
+        for (r in results) {
+            val id = candidateId(r)
+            searchCache[id] = r
+            arr.put(candidateJson(id, r))
+        }
+        lastSearchQuery = query
+        lastSearchIds = searchCache.keys.toList()
+        return JSONObject().put("query", query).put("candidates", arr).toString()
+    }
+
+    /** Opaque but stable id: source kind + source id, so a pick survives a turn. */
+    private fun candidateId(r: DatabaseSearchResult): String = "${r.sourceKind.name}:${r.sourceId}"
+
+    /** Per-100 g view of a search hit. Unknown nutrients are null, never 0. */
+    private fun candidateJson(id: String, r: DatabaseSearchResult): JSONObject {
+        val grams = r.servingGrams?.takeIf { it > 0 }
+        fun per100(v: Double?): Any = v?.let { grams?.let { g -> it * 100.0 / g } } ?: JSONObject.NULL
+        return JSONObject().apply {
+            put("id", id)
+            put("name", r.name)
+            put("brand", r.brand ?: JSONObject.NULL)
+            put("serving_description", if (grams != null) "${formatGrams(grams)} g" else JSONObject.NULL)
+            put("serving_grams", grams ?: JSONObject.NULL)
+            put("kcal_per_100g", per100(r.caloriesPerServing))
+            put("protein_per_100g", per100(r.proteinPerServing))
+            put("carbs_per_100g", per100(r.carbsPerServing))
+            put("fat_per_100g", per100(r.fatPerServing))
+            put("source", sourceLabel(r.sourceKind))
+        }
+    }
+
+    private fun sourceLabel(kind: NutrientSourceKind): String = when (kind) {
+        NutrientSourceKind.OPEN_FOOD_FACTS -> "off_search"
+        NutrientSourceKind.USDA, NutrientSourceKind.SWISS -> "app_db"
+        NutrientSourceKind.HISTORY -> "history"
+        NutrientSourceKind.NUTRITION_LABEL -> "label"
+        NutrientSourceKind.MODEL_ESTIMATE -> "estimated"
+    }
+
+    private fun formatGrams(g: Double): String =
+        if (g == g.roundToInt().toDouble()) g.roundToInt().toString()
+        else String.format(java.util.Locale.US, "%.1f", g)
+
     // MARK: - Write-proposal tools (never persist directly — see [CoachProposal])
 
-    /** Runs the same nutrition-estimation prompt used by the manual "describe your food"
-     *  flow, so chat-logged food gets the same numbers as every other text-entry path. */
+    /**
+     * Propose logging a food. Two paths:
+     *  - `food_id` + `quantity_grams`: resolve the candidate the user picked and
+     *    compute kcal/macros *in the app* from its per-100 g values. Never the
+     *    model's arithmetic for a food that exists in the databases.
+     *  - `description` (legacy): model estimate, explicitly marked as estimated.
+     *    Kept only so callers hitting the old shape still work.
+     */
     private suspend fun proposeLogFood(args: JSONObject): String {
-        val description = args.optString("description").takeIf { it.isNotBlank() }
-            ?: return jsonError("propose_log_food requires a non-empty 'description'.")
         val mealType = args.optString("meal_type").takeIf { it.isNotBlank() }?.let(::parseMealType)
             ?: MealType.currentMealId
+        val foodId = args.optString("food_id").takeIf { it.isNotBlank() }
+
+        if (foodId != null) {
+            val result = searchCache[foodId]
+                ?: return jsonError(
+                    "Unknown food_id '$foodId'. Call search_food_app first and use one of its ids."
+                )
+            val grams = optDouble(args, "quantity_grams")?.takeIf { it > 0 }
+                ?: result.servingGrams?.takeIf { it > 0 }
+                ?: return jsonError(
+                    "propose_log_food with a food_id needs 'quantity_grams' (grams eaten) when the item has no labeled serving."
+                )
+            val entry = entryFromCandidate(result, grams, mealType)
+            lastProposal = CoachProposal.Food(entry)
+            return proposalJson(entry, estimated = false)
+        }
+
+        val description = args.optString("description").takeIf { it.isNotBlank() }
+            ?: return jsonError("propose_log_food requires either a 'food_id' or a 'description'.")
         val analysis = try {
             foodAnalysisService.analyzeText(description)
         } catch (e: Throwable) {
             return jsonError("Could not estimate nutrition for '$description': ${e.localizedMessage ?: "analysis failed"}")
         }
         val entry = analysis.toFoodEntry(source = FoodSource.TEXT_INPUT, mealType = mealType)
+            .copy(
+                grounding = FoodGroundingProvenance(
+                    sourceKind = NutrientSourceKind.MODEL_ESTIMATE,
+                    sourceName = analysis.name,
+                    nutrientBasis = NutrientBasis.ABSOLUTE,
+                )
+            )
         lastProposal = CoachProposal.Food(entry)
-        return JSONObject().apply {
-            put("proposed", true)
-            put("kind", "food")
-            put("name", entry.name)
-            put("calories", entry.calories)
-            put("protein_g", entry.protein)
-            put("carbs_g", entry.carbs)
-            put("fat_g", entry.fat)
-            put("meal_type", mealTypeName(entry.mealType))
-        }.toString()
+        return proposalJson(entry, estimated = true)
+    }
+
+    /** Compute a checkable entry from a picked search hit, scaled to [grams]. */
+    private fun entryFromCandidate(
+        result: DatabaseSearchResult,
+        grams: Double,
+        mealType: String,
+    ): FoodEntry {
+        // DatabaseSearchResult stores per-serving macros with servingGrams; when
+        // servingGrams is null the source already reported per-100 g (Swiss).
+        val basisGrams = result.servingGrams
+        val calories = CoachFoodMath.calories(result.caloriesPerServing, basisGrams, grams) ?: 0
+        return FoodEntry(
+            name = if (result.brand != null) "${result.name} (${result.brand})" else result.name,
+            calories = calories,
+            protein = CoachFoodMath.atAmount(result.proteinPerServing, basisGrams, grams) ?: 0.0,
+            carbs = CoachFoodMath.atAmount(result.carbsPerServing, basisGrams, grams) ?: 0.0,
+            fat = CoachFoodMath.atAmount(result.fatPerServing, basisGrams, grams) ?: 0.0,
+            source = FoodSource.SEARCH,
+            mealType = mealType,
+            servingSizeGrams = grams,
+            grounding = FoodGroundingProvenance(
+                sourceKind = result.sourceKind,
+                sourceId = result.sourceId,
+                sourceName = result.name,
+                nutrientBasis = NutrientBasis.PER_100G,
+                datasetVersion = result.datasetVersion,
+                retrievedAtEpochMs = System.currentTimeMillis(),
+                identityConfirmed = true,
+                portionConfirmed = true,
+            ),
+        )
+    }
+
+    private fun proposalJson(entry: FoodEntry, estimated: Boolean): String = JSONObject().apply {
+        put("proposed", true)
+        put("kind", "food")
+        put("name", entry.name)
+        put("calories", entry.calories)
+        put("protein_g", entry.protein)
+        put("carbs_g", entry.carbs)
+        put("fat_g", entry.fat)
+        put("serving_grams", entry.servingSizeGrams ?: JSONObject.NULL)
+        put("meal_type", mealTypeName(entry.mealType))
+        put("source", entry.grounding?.let { sourceLabel(it.sourceKind) } ?: "estimated")
+        put("estimated", estimated)
+    }.toString()
+
+    /**
+     * Build a custom food from label data the user typed/provided and propose it
+     * for confirmation — nothing is saved here. This does NOT log it; the user
+     * still confirms the review card. When the user has no label data the model
+     * passes `estimated = true`, and the entry is marked as an estimate.
+     */
+    private suspend fun createCustomFood(args: JSONObject): String {
+        val name = args.optString("name").trim()
+        if (name.isEmpty()) return jsonError("create_custom_food requires a non-empty 'name'.")
+        val mealType = args.optString("meal_type").takeIf { it.isNotBlank() }?.let(::parseMealType)
+            ?: MealType.currentMealId
+        val estimated = args.optBoolean("estimated", false)
+        val servingGrams = optDouble(args, "serving_grams")?.takeIf { it > 0 } ?: 100.0
+        val kcal100 = optDouble(args, "kcal_per_100g")
+            ?: return jsonError("create_custom_food requires 'kcal_per_100g'.")
+        val protein100 = optDouble(args, "protein_per_100g") ?: 0.0
+        val carbs100 = optDouble(args, "carbs_per_100g") ?: 0.0
+        val fat100 = optDouble(args, "fat_per_100g") ?: 0.0
+        val scale = servingGrams / 100.0
+        val entry = FoodEntry(
+            name = name,
+            calories = (kcal100 * scale).roundToInt(),
+            protein = protein100 * scale,
+            carbs = carbs100 * scale,
+            fat = fat100 * scale,
+            source = if (estimated) FoodSource.TEXT_INPUT else FoodSource.NUTRITION_LABEL,
+            mealType = mealType,
+            servingSizeGrams = servingGrams,
+            grounding = FoodGroundingProvenance(
+                sourceKind = if (estimated) NutrientSourceKind.MODEL_ESTIMATE else NutrientSourceKind.NUTRITION_LABEL,
+                sourceName = name,
+                nutrientBasis = NutrientBasis.PER_100G,
+                identityConfirmed = !estimated,
+                portionConfirmed = !estimated,
+            ),
+        )
+        lastProposal = CoachProposal.Food(entry)
+        return proposalJson(entry, estimated = estimated)
     }
 
     private fun proposeLogWeight(args: JSONObject): String {
@@ -324,6 +544,8 @@ class CoachTools(
             "get_body_fat_history",
             "get_calorie_totals",
             "get_food_entries",
+            "search_food_app",
+            "create_custom_food",
             "propose_log_food",
             "propose_log_weight",
             "propose_log_water"
@@ -335,7 +557,9 @@ class CoachTools(
             "get_body_fat_history" to "Fetch body-fat readings between two dates (inclusive). Returns date + percent. Use when the user asks about body composition trends older than the last 10 readings.",
             "get_calorie_totals" to "Daily calorie totals (sum of all logged foods per day) between two dates. Returns totals[], days_with_data, and average_kcal_logged_days (mean of complete days with food; ignores today and empty days). Use for intake patterns or a full-history analysis.",
             "get_food_entries" to "Individual logged food items (name + calories + macros) between two dates. Use when the user asks about specific meals, what they ate on a given date, or wants macro breakdowns rather than just kcal totals.",
-            "propose_log_food" to "Propose logging a food entry from a natural-language description (e.g. \"2 eggs and toast\"). This does NOT save it. It only estimates nutrition and shows the user a confirmation before anything is logged. Call this when the user asks you to log, add, or track something they ate. After calling it, tell the user what you propose to log and that they need to confirm it in the app.",
+            "propose_log_food" to "Propose logging a food entry. Preferred path: call search_food_app first, let the user pick a candidate, then call this with that candidate's 'food_id' and 'quantity_grams' (grams eaten). The app computes calories and macros from the item's per-100g values. Do NOT put your own numbers in that case. Only fall back to a plain 'description' estimate when the user explicitly wants an estimate or nothing is found; such entries are marked as estimates. This does NOT save anything: a review card the user must confirm is shown.",
+            "search_food_app" to "Search the app's own food databases (Open Food Facts live, plus bundled USDA and Swiss offline indexes) by name or brand. Returns candidates with id, name, brand, serving, and per-100g kcal/protein/carbs/fat plus source. Use this before logging any branded or packaged food so the user picks the real item (e.g. \"Hellmann's light\" vs regular). Never invent macros for a food that appears here. An empty candidate list means nothing matched, so offer a custom food instead.",
+            "create_custom_food" to "Create a custom food from label data the user provides (kcal/protein/carbs/fat per 100g) and propose it for confirmation. Nothing is saved until the user confirms. Set 'estimated' to true only when the user has no label data; such a food is marked as an estimate and must never be presented as a label value.",
             "propose_log_weight" to "Propose logging a body weight entry in kilograms. This does NOT save it. The user must confirm in the app. Call this when the user tells you their current weight and asks you to log it (e.g. \"log my weight, I'm 82.3kg today\"). Convert to kilograms first if the user gave pounds.",
             "propose_log_water" to "Propose logging a water intake entry in milliliters. This does NOT save it. The user must confirm in the app. Call this when the user asks you to log water/hydration (e.g. \"log 500ml of water\"). Convert to milliliters first if the user gave another unit."
         )

@@ -40,6 +40,8 @@ import java.util.Base64
 import java.util.Locale
 import app.chompass.models.UnitFormat
 import app.chompass.models.resolveModelForRequest
+import app.chompass.services.grounding.DatabaseSearchResult
+import app.chompass.services.grounding.FoodDatabaseSearch
 
 /**
  * Selected model for a Coach turn: the profile's coach slot when one is set,
@@ -74,6 +76,10 @@ class ChatService(
      *  snapshot so "should I eat now?" answers differ at hour 2 vs hour 15. */
     private val fastingRepository: FastingRepository? = null,
     private val providerDirectory: () -> ProviderDirectory? = { null },
+    /** App food search (OFF + offline USDA/Swiss) exposed to the coach so it can
+     *  look up real foods instead of estimating. A provider so the SQLite
+     *  indexes stay lazy until the coach actually searches. Null in tests. */
+    private val foodDatabaseSearch: (() -> FoodDatabaseSearch)? = null,
 ) {
     init {
         require(keyStore != null || keyStoreProvider != null || keyLookup != null) {
@@ -91,6 +97,13 @@ class ChatService(
         val proposedWeight: WeightEntry? = null,
         val proposedWater: app.chompass.models.WaterEntry? = null,
     )
+
+    /** Food-search candidates keyed by id, shared across turns so a pick made
+     *  after the search still resolves. Bounded to avoid growth. */
+    private val foodSearchCache = object : LinkedHashMap<String, DatabaseSearchResult>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DatabaseSearchResult>?): Boolean =
+            size > 64
+    }
 
     suspend fun sendMessage(
         history: List<ChatMessage>,
@@ -128,7 +141,7 @@ class ChatService(
         } else {
             baseSystemPrompt
         }
-        val tools = CoachTools(weights = weights, bodyFats = bodyFats, foods = foods, foodAnalysisService = foodAnalysisService)
+        val tools = CoachTools(weights = weights, bodyFats = bodyFats, foods = foods, foodAnalysisService = foodAnalysisService, foodSearch = foodDatabaseSearch?.invoke(), searchCache = foodSearchCache)
 
         val provider = cfg.provider
         // Coach's own slot wins for text; an image still prefers the vision
@@ -493,10 +506,34 @@ class ChatService(
             "propose_log_food" -> return JSONObject().apply {
                 put("type", "object")
                 put("properties", JSONObject().apply {
-                    put("description", JSONObject().put("type", "string").put("description", "What the user ate, in their own words, e.g. \"2 eggs and toast\""))
+                    put("food_id", JSONObject().put("type", "string").put("description", "Id of a candidate returned by search_food_app. Use this for real database foods so the app computes macros itself."))
+                    put("quantity_grams", JSONObject().put("type", "number").put("description", "Grams actually eaten. Required when food_id is set and the item has no labeled serving."))
+                    put("description", JSONObject().put("type", "string").put("description", "Free-text fallback only when the user wants an estimate or no candidate matches, e.g. \"2 eggs and toast\". Marked as an estimate."))
                     put("meal_type", JSONObject().put("type", "string").put("description", "One of: breakfast, lunch, dinner, snack, other. Omit to use the current meal based on time of day."))
                 })
-                put("required", JSONArray().put("description"))
+            }
+            "search_food_app" -> return JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("query", JSONObject().put("type", "string").put("description", "Food name and/or brand, e.g. \"Hellmann's light mayonnaise\"."))
+                    put("limit", JSONObject().put("type", "integer").put("description", "Max candidates, 1-20. Defaults to 5."))
+                })
+                put("required", JSONArray().put("query"))
+            }
+            "create_custom_food" -> return JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("name", JSONObject().put("type", "string").put("description", "Food name."))
+                    put("kcal_per_100g", JSONObject().put("type", "number"))
+                    put("protein_per_100g", JSONObject().put("type", "number"))
+                    put("carbs_per_100g", JSONObject().put("type", "number"))
+                    put("fat_per_100g", JSONObject().put("type", "number"))
+                    put("serving_description", JSONObject().put("type", "string").put("description", "Human serving, e.g. \"/1 tbsp\"."))
+                    put("serving_grams", JSONObject().put("type", "number").put("description", "Grams in one serving. Defaults to 100."))
+                    put("estimated", JSONObject().put("type", "boolean").put("description", "True only when the user has no label data; marks the food as an estimate."))
+                    put("meal_type", JSONObject().put("type", "string"))
+                })
+                put("required", JSONArray().put("name").put("kcal_per_100g"))
             }
             "propose_log_weight" -> return JSONObject().apply {
                 put("type", "object")
@@ -668,6 +705,14 @@ internal fun buildSystemPrompt(
     lines.add("")
     lines.add("## Logging on the user's behalf")
     lines.add("If the user asks you to log/add/track food, weight, or water, call the matching propose_log_* tool. These tools NEVER save anything by themselves. They only prepare a confirmation the user must approve in the app. Call at most one propose_log_* tool per response. After calling it, briefly tell the user what you're proposing to log and that they need to confirm it.")
+    lines.add("")
+    lines.add("## Logging real foods (not estimates)")
+    lines.add("When logging food, do not guess macros for anything the app can look up. Workflow:")
+    lines.add("1. Call search_food_app with the user's wording (include the brand, e.g. \"Hellmann's light mayo\").")
+    lines.add("2. Present the candidates with brand and variant and per-portion kcal, and ask which one. If more than one plausible item is returned, list them and let the user choose; never pick a similar variant yourself. An empty list means nothing matched.")
+    lines.add("3. Once the user picks, call propose_log_food with that candidate's food_id and quantity_grams (grams eaten). The app computes the calories and macros from the item's per-100g values, so do not supply calories or macros yourself.")
+    lines.add("4. If it is not in the databases, use create_custom_food with the label values the user provides. Only set estimated=true when the user has no label data, and say clearly that it is an estimate.")
+    lines.add("5. Use the plain description path of propose_log_food only when the user explicitly wants an estimate. Never present an estimate as if it were a label value.")
     lines.add("")
     lines.add("## User profile")
     lines.add("- Gender: ${profile.gender.name.lowercase()}")

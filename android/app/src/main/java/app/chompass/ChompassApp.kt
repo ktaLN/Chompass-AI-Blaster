@@ -372,6 +372,7 @@ class AppContainer(app: ChompassApp) {
         foodAnalysisService = foodAnalysis,
         fastingRepository = fastingRepository,
         providerDirectory = { providerDirectory },
+        foodDatabaseSearch = { foodDatabaseSearch },
     )
     val speechService = SpeechService(prefs, keyStoreProvider = { keyStore })
 
