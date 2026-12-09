@@ -21,6 +21,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Use pinned debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          cp .ci/debug.keystore "$HOME/.android/debug.keystore"
+
       - name: Install SDK packages
         run: |
           SDKMANAGER="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
