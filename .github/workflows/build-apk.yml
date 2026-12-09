@@ -23,8 +23,17 @@ jobs:
 
       - name: Use pinned debug keystore
         run: |
-          mkdir -p "$HOME/.android"
-          cp .ci/debug.keystore "$HOME/.android/debug.keystore"
+          set -euo pipefail
+          export ANDROID_USER_HOME="$HOME/.android"
+          echo "ANDROID_USER_HOME=$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_USER_HOME"
+          cp .ci/debug.keystore "$ANDROID_USER_HOME/debug.keystore"
+          # Older AGP conventions read $ANDROID_SDK_HOME/.android too.
+          if [ -n "${ANDROID_SDK_HOME:-}" ]; then
+            mkdir -p "$ANDROID_SDK_HOME/.android"
+            cp .ci/debug.keystore "$ANDROID_SDK_HOME/.android/debug.keystore"
+          fi
+          ls -l "$ANDROID_USER_HOME/debug.keystore"
 
       - name: Install SDK packages
         run: |
@@ -43,6 +52,13 @@ jobs:
       - name: Unit tests (coach food math)
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest --tests "app.chompass.services.ai.CoachFoodMathTest" --no-daemon --stacktrace
+
+      - name: Show signing certificate
+        working-directory: android
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1)"
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-universal-debug.apk | grep -iE "SHA-256|SHA-1|subject" || true
 
       - name: Upload APK
         if: success()
