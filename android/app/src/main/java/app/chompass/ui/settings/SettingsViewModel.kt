@@ -1604,6 +1604,15 @@ class SettingsViewModel(val container: AppContainer) : ViewModel() {
                 _ui.value = _ui.value.copy(customModels = null, customModelsLoading = false, customModelsError = true)
                 return@launch
             }
+            // A custom endpoint usually needs a key before /models answers (a
+            // keyless LAN server is the exception). Without one, skip the call:
+            // a 401 is not a "server unreachable", and the curated list plus the
+            // custom-model text field are the right fallback. Mirrors
+            // [fetchRuntimeModels].
+            if (container.keyStore.profileApiKey(active.id).isNullOrBlank()) {
+                _ui.value = _ui.value.copy(customModels = null, customModelsLoading = false, customModelsError = false)
+                return@launch
+            }
             _ui.value = _ui.value.copy(customModels = null, customModelsLoading = true, customModelsError = false)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
