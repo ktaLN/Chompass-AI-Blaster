@@ -1,0 +1,9 @@
+{
+  "dataset_version": "taco-4ed-2011-2026-12",
+  "food_count": 597,
+  "lang": "pt-BR",
+  "source": "TACO \u2014 Tabela Brasileira de Composi\u00e7\u00e3o de Alimentos, 4\u00aa ed. (NEPA/UNICAMP, 2011)",
+  "source_url": "https://nepa.unicamp.br/publicacoes/tabela-taco-pdf",
+  "mirror_commit": "ed37fe8b224be49467f7648c7bc84dca9590685c",
+  "sha256": "01f5dfe1f5a84e66029eb5aa32cb62f09c7d7fec1d6d622b8e8edf960a126bf5"
+}

@@ -308,6 +308,14 @@ internal object Keys {
         val FOOD_SEARCH_OFF_ENABLED = booleanPreferencesKey("foodSearchOpenFoodFactsEnabled")
         val FOOD_SEARCH_USDA_ENABLED = booleanPreferencesKey("foodSearchUsdaEnabled")
         val FOOD_SEARCH_SWISS_ENABLED = booleanPreferencesKey("foodSearchSwissEnabled")
+        /**
+         * Brazilian table (TACO). On by default: it is bundled and answers
+         * "arroz", "feijão", "pão francês" where the US/CH tables only have
+         * generic or raw entries.
+         */
+        val FOOD_SEARCH_TACO_ENABLED = booleanPreferencesKey("foodSearchTacoEnabled")
+        /** Last-resort web estimate (Tavily) when every database misses. */
+        val WEB_FOOD_SEARCH_ENABLED = booleanPreferencesKey("webFoodSearchEnabled")
         val SELECTED_SPEECH_PROVIDER = stringPreferencesKey("selectedSpeechProvider")
         fun selectedSpeechLanguage(provider: SpeechProvider) =
             stringPreferencesKey("selectedSpeechLanguage_${provider.name}")

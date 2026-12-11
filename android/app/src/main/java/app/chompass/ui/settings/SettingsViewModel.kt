@@ -53,6 +53,7 @@ import app.chompass.models.WaterQuickPresets
 import app.chompass.models.WeightEntry
 import app.chompass.services.ai.RecalcSheetData
 import app.chompass.services.ai.RecalcSheetSource
+import app.chompass.services.grounding.WebFoodSearch
 import app.chompass.services.FastingAutoPlanner
 import app.chompass.services.FastingGoalPlanner
 import app.chompass.services.FastingReminderPlanner
@@ -293,6 +294,10 @@ data class SettingsUiState(
     val foodSearchOpenFoodFactsEnabled: Boolean = true,
     val foodSearchUsdaEnabled: Boolean = true,
     val foodSearchSwissEnabled: Boolean = true,
+    val foodSearchTacoEnabled: Boolean = true,
+    /** Last-resort Tavily web estimate after every database misses. */
+    val webFoodSearchEnabled: Boolean = true,
+    val tavilyKeyPresent: Boolean = false,
     val offlineIndexWifiOnly: Boolean = true,
     /** Inverted in UI: “Ask for a photo note” = !skipPhotoNotePrompt. */
     val skipPhotoNotePrompt: Boolean = false,
@@ -741,6 +746,9 @@ class SettingsViewModel(val container: AppContainer) : ViewModel() {
                     foodSearchOpenFoodFactsEnabled = snap.foodSearchOpenFoodFactsEnabled,
                     foodSearchUsdaEnabled = snap.foodSearchUsdaEnabled,
                     foodSearchSwissEnabled = snap.foodSearchSwissEnabled,
+                    foodSearchTacoEnabled = snap.foodSearchTacoEnabled,
+                    webFoodSearchEnabled = snap.webFoodSearchEnabled,
+                    tavilyKeyPresent = container.keyStore.load(WebFoodSearch.KEYSTORE_KEY) != null,
                     offlineIndexWifiOnly = snap.offlineIndexWifiOnly,
                     skipPhotoNotePrompt = snap.skipPhotoNotePrompt,
                     optionalNutrientGoals = snap.optionalNutrientGoals,
@@ -1066,6 +1074,16 @@ class SettingsViewModel(val container: AppContainer) : ViewModel() {
     fun setFoodSearchSwissEnabled(v: Boolean) = updateUiPref(
         { container.prefs.setFoodSearchSwissEnabled(v) },
         { copy(foodSearchSwissEnabled = v) },
+    )
+
+    fun setFoodSearchTacoEnabled(v: Boolean) = updateUiPref(
+        { container.prefs.setFoodSearchTacoEnabled(v) },
+        { copy(foodSearchTacoEnabled = v) },
+    )
+
+    fun setWebFoodSearchEnabled(v: Boolean) = updateUiPref(
+        { container.prefs.setWebFoodSearchEnabled(v) },
+        { copy(webFoodSearchEnabled = v) },
     )
 
     fun setOfflineIndexWifiOnly(v: Boolean) = updateUiPref(

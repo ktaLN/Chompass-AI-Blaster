@@ -132,6 +132,8 @@ internal data class SettingsPrefsHydration(
     val foodSearchOpenFoodFactsEnabled: Boolean,
     val foodSearchUsdaEnabled: Boolean,
     val foodSearchSwissEnabled: Boolean,
+    val foodSearchTacoEnabled: Boolean,
+    val webFoodSearchEnabled: Boolean,
     val offlineIndexWifiOnly: Boolean,
     val skipPhotoNotePrompt: Boolean,
     val optionalNutrientGoals: OptionalNutrientGoals,
@@ -289,6 +291,8 @@ internal fun Preferences.toSettingsHydration(json: Json): SettingsPrefsHydration
         foodSearchOpenFoodFactsEnabled = this[Keys.FOOD_SEARCH_OFF_ENABLED] ?: true,
         foodSearchUsdaEnabled = this[Keys.FOOD_SEARCH_USDA_ENABLED] ?: true,
         foodSearchSwissEnabled = this[Keys.FOOD_SEARCH_SWISS_ENABLED] ?: true,
+        foodSearchTacoEnabled = this[Keys.FOOD_SEARCH_TACO_ENABLED] ?: true,
+        webFoodSearchEnabled = this[Keys.WEB_FOOD_SEARCH_ENABLED] ?: true,
         offlineIndexWifiOnly = this[Keys.OFFLINE_INDEX_WIFI_ONLY] ?: true,
         skipPhotoNotePrompt = this[Keys.SKIP_PHOTO_NOTE_PROMPT] ?: false,
         optionalNutrientGoals = run {

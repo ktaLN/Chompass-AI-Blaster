@@ -1245,6 +1245,7 @@ object SyncDocument {
                 NutrientSourceKind.USDA -> "usda"
                 NutrientSourceKind.OPEN_FOOD_FACTS -> "openFoodFacts"
                 NutrientSourceKind.SWISS -> "swiss"
+                NutrientSourceKind.TACO -> "taco"
                 NutrientSourceKind.HISTORY -> "history"
                 NutrientSourceKind.NUTRITION_LABEL -> "nutritionLabel"
                 NutrientSourceKind.MODEL_ESTIMATE -> "modelEstimate"
@@ -1267,6 +1268,7 @@ object SyncDocument {
             "usda" -> NutrientSourceKind.USDA
             "openFoodFacts" -> NutrientSourceKind.OPEN_FOOD_FACTS
             "swiss" -> NutrientSourceKind.SWISS
+            "taco" -> NutrientSourceKind.TACO
             "history" -> NutrientSourceKind.HISTORY
             "nutritionLabel" -> NutrientSourceKind.NUTRITION_LABEL
             else -> NutrientSourceKind.MODEL_ESTIMATE

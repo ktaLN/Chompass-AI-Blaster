@@ -35,6 +35,8 @@ data class DatabaseSearchResult(
     val fatPerServing: Double? = null,
     val incompleteEnergy: Boolean = false,
     val datasetVersion: String? = null,
+    /** Set only for web estimates: the page the numbers came from. */
+    val sourceUrl: String? = null,
     val matchScore: Double = 0.0,
 ) {
     val displayCalories: Int get() = (caloriesPerServing ?: 0.0).let { round(it).toInt() }
@@ -97,6 +99,37 @@ data class DatabaseSearchResult(
                 matchScore = matchScore,
             )
         }
+
+        fun fromTaco(record: TacoFoodRecord, matchScore: Double): DatabaseSearchResult {
+            val grams = 100.0
+            return DatabaseSearchResult(
+                sourceKind = NutrientSourceKind.TACO,
+                sourceId = record.id.toString(),
+                name = record.name,
+                servingGrams = grams,
+                caloriesPerServing = record.calories,
+                proteinPerServing = record.protein,
+                carbsPerServing = record.carbs,
+                fatPerServing = record.fat,
+                incompleteEnergy = record.calories == null,
+                matchScore = matchScore,
+            )
+        }
+
+        /** Web estimate: per-100 g numbers, tagged with the page URL. */
+        fun fromWeb(hit: WebFoodHit): DatabaseSearchResult = DatabaseSearchResult(
+            sourceKind = NutrientSourceKind.MODEL_ESTIMATE,
+            sourceId = hit.sourceId(),
+            name = hit.title,
+            servingGrams = 100.0,
+            caloriesPerServing = hit.kcalPer100g,
+            proteinPerServing = hit.proteinPer100g,
+            carbsPerServing = hit.carbsPer100g,
+            fatPerServing = hit.fatPer100g,
+            sourceUrl = hit.url,
+            datasetVersion = "tavily-web",
+            matchScore = 0.0,
+        )
     }
 }
 
@@ -110,6 +143,12 @@ class FoodDatabaseSearch(
     private val prefs: PreferencesStore,
     private val usda: UsdaFoodIndex,
     private val swiss: SwissFoodIndex,
+    private val taco: TacoFoodIndex,
+    /**
+     * Last-resort web leg (Tavily). Null in tests and in builds that never
+     * wire it; the prefs toggle is checked on every call.
+     */
+    private val webSearch: WebFoodSearch? = null,
     /**
      * The Open Food Facts leg, injectable for the same reason [offToAnalysis]
      * is: the Robolectric suite has no network seam, and "OFF is down" is a
@@ -150,6 +189,7 @@ class FoodDatabaseSearch(
         OPEN_FOOD_FACTS,
         USDA,
         SWISS,
+        TACO,
     }
 
     /**
@@ -170,6 +210,7 @@ class FoodDatabaseSearch(
         if (prefs.foodSearchOpenFoodFactsEnabled.first()) add(Source.OPEN_FOOD_FACTS)
         if (prefs.foodSearchUsdaEnabled.first()) add(Source.USDA)
         if (prefs.foodSearchSwissEnabled.first()) add(Source.SWISS)
+        if (prefs.foodSearchTacoEnabled.first()) add(Source.TACO)
     }
 
     /** Single-source form of [enabledSources], for callers gating one leg. */
@@ -177,6 +218,7 @@ class FoodDatabaseSearch(
         Source.OPEN_FOOD_FACTS -> prefs.foodSearchOpenFoodFactsEnabled.first()
         Source.USDA -> prefs.foodSearchUsdaEnabled.first()
         Source.SWISS -> prefs.foodSearchSwissEnabled.first()
+        Source.TACO -> prefs.foodSearchTacoEnabled.first()
     }
 
     /** Max results per source; the merged list is capped at [limit]. */
@@ -229,14 +271,18 @@ class FoodDatabaseSearch(
                 }
                 if (Source.USDA in active) {
                     launch("usda") {
-                        val rows = offlineMutex.withLock { usda.search(q, limit = 6) }
-                        rows.map(DatabaseSearchResult::fromUsda)
+                        offlineMutex.withLock { searchUsda(q) }
                     }
                 }
                 if (Source.SWISS in active) {
                     launch("swiss") {
-                        val rows = offlineMutex.withLock { swiss.searchScored(q, limit = 6) }
-                        rows.map { (rec, score) -> DatabaseSearchResult.fromSwiss(rec, score) }
+                        offlineMutex.withLock { searchSwiss(q) }
+                    }
+                }
+                if (Source.TACO in active) {
+                    launch("taco") {
+                        val rows = offlineMutex.withLock { taco.searchScored(q, limit = 6) }
+                        rows.map { (rec, score) -> DatabaseSearchResult.fromTaco(rec, score) }
                     }
                 }
                 val merged = jobs.flatMap { it.await() }
@@ -249,16 +295,32 @@ class FoodDatabaseSearch(
         }
     }
 
+    private fun searchUsda(q: String): List<DatabaseSearchResult> {
+        val primary = usda.search(q, limit = 6).map(DatabaseSearchResult::fromUsda)
+        val translated = QueryNormalizer.translateToEnglish(q) ?: return primary
+        val extra = usda.search(translated, limit = 6).map(DatabaseSearchResult::fromUsda)
+        return mergeBySource(primary, extra)
+    }
+
+    private fun searchSwiss(q: String): List<DatabaseSearchResult> {
+        val primary = swiss.searchScored(q, limit = 6)
+            .map { (rec, score) -> DatabaseSearchResult.fromSwiss(rec, score) }
+        val translated = QueryNormalizer.translateToEnglish(q) ?: return primary
+        val extra = swiss.searchScored(translated, limit = 6)
+            .map { (rec, score) -> DatabaseSearchResult.fromSwiss(rec, score) }
+        return mergeBySource(primary, extra)
+    }
+
     /**
-     * Offline-only leg (bundled USDA + Swiss SQLite). Split out from [search]
-     * because that one fans every selected source into one `coroutineScope`
-     * and awaits them together: with Open Food Facts in the set, local rows
-     * are gated on the network leg finishing its retry chain, so an offline
-     * device waited on a request that could never succeed. The Add Food
-     * suggestion list paints these first, then merges the online leg.
+     * Offline-only leg (bundled USDA + Swiss + TACO SQLite). Split out from
+     * [search] because that one fans every selected source into one
+     * `coroutineScope` and awaits them together: with Open Food Facts in the
+     * set, local rows are gated on the network leg finishing its retry chain,
+     * so an offline device waited on a request that could never succeed. The
+     * Add Food suggestion list paints these first, then merges the online leg.
      */
     suspend fun searchOffline(query: String, limit: Int = 12): List<DatabaseSearchResult> =
-        search(query, setOf(Source.USDA, Source.SWISS), limit)
+        search(query, setOf(Source.USDA, Source.SWISS, Source.TACO), limit)
 
     /**
      * Network-only leg (Open Food Facts). See [searchOffline]. Returns the
@@ -291,8 +353,21 @@ class FoodDatabaseSearch(
     }
 
     /**
+     * Web-estimate fallback (Tavily). Callers run this only after every
+     * database source returned nothing, and must present the URL and the
+     * "estimate" label. Returns an empty outcome when the toggle is off or the
+     * leg is not wired.
+     */
+    suspend fun searchWeb(query: String, limit: Int = 5): WebFoodSearch.Outcome {
+        val web = webSearch ?: return WebFoodSearch.Outcome(emptyList(), emptyList())
+        if (!prefs.webFoodSearchEnabled.first()) return WebFoodSearch.Outcome(emptyList(), emptyList())
+        val outcome = withContext(Dispatchers.IO) { web.search(query, limit) }
+        return outcome.copy(hits = outcome.hits.take(limit))
+    }
+
+    /**
      * Resolve a selected hit into a reviewable [FoodAnalysis] (full micronutrients):
-     * OFF does a cached barcode lookup, USDA/Swiss scale the offline per-100g row.
+     * OFF does a cached barcode lookup, USDA/Swiss/TACO scale the offline per-100g row.
      */
     suspend fun toAnalysis(result: DatabaseSearchResult): FoodAnalysis = when (result.sourceKind) {
         NutrientSourceKind.OPEN_FOOD_FACTS ->
@@ -316,6 +391,15 @@ class FoodDatabaseSearch(
                 datasetVersion = swiss.version(),
             )
         }
+        NutrientSourceKind.TACO -> {
+            val record = result.sourceId.toLongOrNull()
+                ?.let { taco.getById(it) }
+                ?: return error("TACO food ${result.sourceId} not found in offline index")
+            record.toFoodAnalysis(
+                grams = result.servingGrams ?: 100.0,
+                datasetVersion = taco.version(),
+            )
+        }
         NutrientSourceKind.HISTORY,
         NutrientSourceKind.NUTRITION_LABEL,
         NutrientSourceKind.MODEL_ESTIMATE,
@@ -335,7 +419,22 @@ class FoodDatabaseSearch(
             NutrientSourceKind.OPEN_FOOD_FACTS to 20.0,
             NutrientSourceKind.USDA to 28.0,
             NutrientSourceKind.SWISS to 20.0,
+            NutrientSourceKind.TACO to 24.0,
         )
+
+        /** Keep the better-scored row when the same source id arrives twice. */
+        internal fun mergeBySource(
+            primary: List<DatabaseSearchResult>,
+            extra: List<DatabaseSearchResult>,
+        ): List<DatabaseSearchResult> {
+            val merged = LinkedHashMap<String, DatabaseSearchResult>()
+            for (result in primary + extra) {
+                val key = "${result.sourceKind.name}:${result.sourceId}"
+                val existing = merged[key]
+                if (existing == null || result.matchScore > existing.matchScore) merged[key] = result
+            }
+            return merged.values.toList()
+        }
 
         /** Normalize one source's raw match score onto the shared 0..1 scale. */
         internal fun normalizedMatchScore(sourceKind: NutrientSourceKind, rawScore: Double): Double {

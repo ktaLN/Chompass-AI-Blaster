@@ -11,6 +11,7 @@ import app.chompass.models.WaterEntry
 import app.chompass.models.WeightEntry
 import app.chompass.services.grounding.DatabaseSearchResult
 import app.chompass.services.grounding.FoodDatabaseSearch
+import app.chompass.services.grounding.WebFoodSearch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -265,6 +266,7 @@ class CoachTools(
                     FoodDatabaseSearch.Source.OPEN_FOOD_FACTS,
                     FoodDatabaseSearch.Source.USDA,
                     FoodDatabaseSearch.Source.SWISS,
+                    FoodDatabaseSearch.Source.TACO,
                 ),
                 limit = limit,
             )
@@ -276,17 +278,41 @@ class CoachTools(
                 .toString()
         }
 
+        // Last resort: every database missed, so ask the web (Tavily) for a
+        // per-100 g estimate. Always marked estimated + URL — never a label.
+        var webSnippets: List<String> = emptyList()
+        val candidates = results.toMutableList()
+        if (results.isEmpty()) {
+            val outcome = try {
+                search.searchWeb(query, limit = 3)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                WebFoodSearch.Outcome(emptyList(), emptyList(), unreachable = true)
+            }
+            webSnippets = outcome.snippets
+            candidates += outcome.hits.map(DatabaseSearchResult::fromWeb)
+        }
+
         searchCache.clear()
         lastSearchIds = emptyList()
         val arr = JSONArray()
-        for (r in results) {
+        for (r in candidates) {
             val id = candidateId(r)
             searchCache[id] = r
             arr.put(candidateJson(id, r))
         }
         lastSearchQuery = query
         lastSearchIds = searchCache.keys.toList()
-        return JSONObject().put("query", query).put("candidates", arr).toString()
+        return JSONObject().put("query", query).put("candidates", arr).apply {
+            if (webSnippets.isNotEmpty()) {
+                put("web_snippets", JSONArray(webSnippets))
+                put(
+                    "note",
+                    "No database matched. These are web estimates; present them as estimates with their source_url, never as label data.",
+                )
+            }
+        }.toString()
     }
 
     /** Opaque but stable id: source kind + source id, so a pick survives a turn. */
@@ -306,13 +332,14 @@ class CoachTools(
             put("protein_per_100g", per100(r.proteinPerServing))
             put("carbs_per_100g", per100(r.carbsPerServing))
             put("fat_per_100g", per100(r.fatPerServing))
-            put("source", sourceLabel(r.sourceKind))
+            put("source", if (r.sourceUrl != null) "web_estimate" else sourceLabel(r.sourceKind))
+            if (r.sourceUrl != null) put("source_url", r.sourceUrl)
         }
     }
 
     private fun sourceLabel(kind: NutrientSourceKind): String = when (kind) {
         NutrientSourceKind.OPEN_FOOD_FACTS -> "off_search"
-        NutrientSourceKind.USDA, NutrientSourceKind.SWISS -> "app_db"
+        NutrientSourceKind.USDA, NutrientSourceKind.SWISS, NutrientSourceKind.TACO -> "app_db"
         NutrientSourceKind.HISTORY -> "history"
         NutrientSourceKind.NUTRITION_LABEL -> "label"
         NutrientSourceKind.MODEL_ESTIMATE -> "estimated"
@@ -343,13 +370,19 @@ class CoachTools(
                     "Unknown food_id '$foodId'. Call search_food_app first and use one of its ids."
                 )
             val grams = optDouble(args, "quantity_grams")?.takeIf { it > 0 }
-                ?: result.servingGrams?.takeIf { it > 0 }
+                ?: result.servingGrams?.takeIf {
+                    it > 0 && result.sourceKind != NutrientSourceKind.MODEL_ESTIMATE
+                }
                 ?: return jsonError(
                     "propose_log_food with a food_id needs 'quantity_grams' (grams eaten) when the item has no labeled serving."
                 )
             val entry = entryFromCandidate(result, grams, mealType)
             lastProposal = CoachProposal.Food(entry)
-            return proposalJson(entry, estimated = false)
+            return proposalJson(
+                entry,
+                estimated = result.sourceKind == NutrientSourceKind.MODEL_ESTIMATE,
+                sourceUrl = result.sourceUrl,
+            )
         }
 
         val description = args.optString("description").takeIf { it.isNotBlank() }
@@ -399,11 +432,16 @@ class CoachTools(
                 retrievedAtEpochMs = System.currentTimeMillis(),
                 identityConfirmed = true,
                 portionConfirmed = true,
+                identityEvidence = result.sourceUrl,
             ),
         )
     }
 
-    private fun proposalJson(entry: FoodEntry, estimated: Boolean): String = JSONObject().apply {
+    private fun proposalJson(
+        entry: FoodEntry,
+        estimated: Boolean,
+        sourceUrl: String? = null,
+    ): String = JSONObject().apply {
         put("proposed", true)
         put("kind", "food")
         put("name", entry.name)
@@ -415,6 +453,7 @@ class CoachTools(
         put("meal_type", mealTypeName(entry.mealType))
         put("source", entry.grounding?.let { sourceLabel(it.sourceKind) } ?: "estimated")
         put("estimated", estimated)
+        if (sourceUrl != null) put("source_url", sourceUrl)
     }.toString()
 
     /**

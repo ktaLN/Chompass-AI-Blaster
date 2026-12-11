@@ -1,6 +1,7 @@
 package app.chompass.ui.settings
 
 import androidx.navigation.NavHostController
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import app.chompass.AppContainer
 import app.chompass.R
 import app.chompass.models.ServingUnitInferenceMode
+import app.chompass.services.grounding.WebFoodSearch
 import app.chompass.services.offline.OfflineIndexPacks
 import app.chompass.services.offline.OfflineIndexState
 import app.chompass.ui.components.ChompassDialog
@@ -175,6 +177,32 @@ fun FoodEntrySettingsScreen(
                 checked = ui.foodSearchSwissEnabled,
                 icon = Icons.Outlined.Storage,
                 onChange = vm::setFoodSearchSwissEnabled,
+            )
+            HorizontalDivider()
+            ToggleRow(
+                stringResource(R.string.food_search_source_taco),
+                checked = ui.foodSearchTacoEnabled,
+                icon = Icons.Outlined.Storage,
+                onChange = vm::setFoodSearchTacoEnabled,
+            )
+            HorizontalDivider()
+            ToggleRow(
+                stringResource(R.string.food_search_source_web),
+                checked = ui.webFoodSearchEnabled,
+                icon = Icons.Outlined.Public,
+                onChange = vm::setWebFoodSearchEnabled,
+            )
+            SettingFootnote(stringResource(R.string.food_search_web_footnote))
+            HorizontalDivider()
+            Text(
+                stringResource(R.string.settings_tavily_key_label),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            CustomInstructionsBlock(
+                initial = container.keyStore.load(WebFoodSearch.KEYSTORE_KEY).orEmpty(),
+                placeholder = stringResource(R.string.settings_tavily_key_placeholder),
+                onSave = { container.keyStore.save(WebFoodSearch.KEYSTORE_KEY, it.trim()) },
             )
         }
 

@@ -806,6 +806,8 @@ fun FoodResultSheet(
                                 stringResource(R.string.grounding_badge_off)
                             app.chompass.models.NutrientSourceKind.SWISS ->
                                 stringResource(R.string.grounding_badge_swiss)
+                            app.chompass.models.NutrientSourceKind.TACO ->
+                                stringResource(R.string.grounding_badge_taco)
                             app.chompass.models.NutrientSourceKind.HISTORY ->
                                 stringResource(R.string.grounding_badge_history)
                             app.chompass.models.NutrientSourceKind.NUTRITION_LABEL ->

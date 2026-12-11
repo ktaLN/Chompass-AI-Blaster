@@ -42,6 +42,7 @@ class FoodDatabaseSearchTest {
             prefs = prefs,
             usda = UsdaFoodIndex(context).also(opened::add),
             swiss = SwissFoodIndex(context).also(opened::add),
+            taco = TacoFoodIndex(context).also(opened::add),
             offSearch = offSearch,
         )
 

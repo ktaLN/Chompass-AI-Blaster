@@ -10,8 +10,9 @@ Barcode product lookups are powered by the [Open Food Facts](https://world.openf
 
 ## Food databases (offline search)
 
-The Add Food sheet reads two bundled offline databases, each under its own license: results keep a provenance badge so the source is never ambiguous:
+The Add Food sheet reads three bundled offline databases, each under its own license: results keep a provenance badge so the source is never ambiguous:
 
+- **TACO — Tabela Brasileira de Composição de Alimentos, 4ª ed.** (NEPA/UNICAMP, 2011): `android/app/src/main/assets/taco/taco_foods.sqlite`, built by `scripts/build_taco_food_index.py` from the community-maintained CSV mirror of the official table ([brolesi/taco](https://github.com/brolesi/taco), pinned commit) plus its fatty-acid table, merged by food number. 597 foods, per 100 g edible portion. Cite NEPA/UNICAMP when redistributing.
 - **USDA FoodData Central** (Foundation + FNDDS subset, CC0 / public domain): `android/app/src/main/assets/usda/usda_foods.sqlite`, rebuilt from the pinned FoodData Central bulk CSV release by `scripts/build_usda_food_index.py`. Cite USDA when redistributing.
 - **Swiss Food Composition Database**: `android/app/src/main/assets/swiss/swiss_foods.sqlite`, built by `scripts/build_swiss_food_index.py`. Source: Federal authorities of the Swiss Confederation, [naehrwertdaten.ch](https://naehrwertdaten.ch). The four localized CSV files (en/de/fr/it) are downloaded into `build/swiss-sfdc/` (gitignored) from the mirror bundle shipped by the [Food You](https://github.com/maksimowiczm/FoodYou) open-source project (GPL-3.0): the underlying data is the official federal dataset, not Food You code. The mirror leaves vitamin A empty, so the builder also downloads the official XLSX per language (v7.1, `naehrwertdaten.ch` downloads) and merges `Vitamin A activity, RAE (µg)` by food name.
 

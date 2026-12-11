@@ -469,6 +469,12 @@
     <string name="add_food_off_no_match">Open Food Facts returned no matches for this search.</string>
     <string name="food_search_source_usda">USDA</string>
     <string name="food_search_source_swiss">Swiss</string>
+    <string name="food_search_source_taco">TACO (Brazil)</string>
+    <string name="food_search_source_web">Web estimate (Tavily)</string>
+    <string name="food_search_web_footnote">Used only when no database matches. Results are estimates with a source link, never label data.</string>
+    <string name="settings_tavily_key_label">Tavily API key</string>
+    <string name="settings_tavily_key_placeholder">tvly-… (free at tavily.com)</string>
+    <string name="settings_tavily_key_saved">Key saved.</string>
     <string name="shortcut_camera_short">Camera</string>
     <string name="shortcut_camera_long">Log food with camera</string>
     <string name="shortcut_voice_short">Voice</string>
@@ -757,12 +763,14 @@
     <string name="grounding_source_usda">USDA</string>
     <string name="grounding_source_off">Open Food Facts</string>
     <string name="grounding_source_swiss">Swiss</string>
+    <string name="grounding_source_taco">TACO</string>
     <string name="grounding_source_history">Your history</string>
     <string name="grounding_source_label">Nutrition label</string>
     <string name="grounding_source_estimate">AI estimate</string>
     <string name="grounding_badge_usda">Grounded · USDA</string>
     <string name="grounding_badge_off">Grounded · Open Food Facts</string>
     <string name="grounding_badge_swiss">Grounded · Swiss Food Composition DB</string>
+    <string name="grounding_badge_taco">Grounded · TACO (NEPA/UNICAMP)</string>
     <string name="grounding_badge_history">Grounded · Your history</string>
     <string name="grounding_badge_label">Grounded · Label</string>
     <string name="grounding_badge_estimate">Estimate · not database-matched</string>

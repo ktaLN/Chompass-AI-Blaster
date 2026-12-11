@@ -710,6 +710,8 @@ internal fun buildSystemPrompt(
     lines.add("When logging food, do not guess macros for anything the app can look up. Workflow:")
     lines.add("1. Call search_food_app with the user's wording (include the brand, e.g. \"Hellmann's light mayo\").")
     lines.add("2. Present the candidates with brand and variant and per-portion kcal, and ask which one. If more than one plausible item is returned, list them and let the user choose; never pick a similar variant yourself. An empty list means nothing matched.")
+    lines.add("   - Candidates with source \"app_db\" come from the bundled tables (USDA, Swiss, TACO for Brazilian dishes) and are per-100 g database values.")
+    lines.add("   - Candidates with source \"web_estimate\" and a source_url are scraped web estimates. Present them explicitly as estimates, include the link, and never call them label data.")
     lines.add("3. Once the user picks, call propose_log_food with that candidate's food_id and quantity_grams (grams eaten). The app computes the calories and macros from the item's per-100g values, so do not supply calories or macros yourself.")
     lines.add("4. If it is not in the databases, use create_custom_food with the label values the user provides. Only set estimated=true when the user has no label data, and say clearly that it is an estimate.")
     lines.add("5. Use the plain description path of propose_log_food only when the user explicitly wants an estimate. Never present an estimate as if it were a label value.")

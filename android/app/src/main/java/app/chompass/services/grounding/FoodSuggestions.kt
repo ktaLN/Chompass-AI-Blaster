@@ -72,6 +72,7 @@ internal fun FoodSuggestion.sourceRank(): Int = when (this) {
     is FoodSuggestion.DatabaseHit -> when (result.sourceKind) {
         NutrientSourceKind.USDA -> 2
         NutrientSourceKind.SWISS -> 3
+        NutrientSourceKind.TACO -> 3
         else -> 4
     }
 }

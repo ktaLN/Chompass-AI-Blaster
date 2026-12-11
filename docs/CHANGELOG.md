@@ -17,6 +17,9 @@ Style: entries follow the release-text style guide (maintainer-local, not publis
 
 - **Pasted nutrition text becomes food rows** (Android): Add Food → More → Quick Paste takes a line such as `牛肉饭55蛋白30碳水15膳食1500大卡45脂肪` or `Chicken 350 kcal protein 30g carbs 20g fat 8g`, parses the name and the five macro fields on the device with no AI call or network request, and shows them in editable fields before anything is saved. Paste several foods, one per line, and each line gets its own editable row. Lines that do not parse or are missing values stay flagged in the preview and block saving until you fix them, and a 0 kcal row is refused like manual entry. kJ and 千焦 are converted to kcal, duplicate or unit-mismatched values are flagged instead of guessed, and rows are only written to the diary when you tap Save. The parser reads English and Simplified Chinese nutrition text. Closes Codeberg [#165](https://codeberg.org/fitguy/Chompass/issues/165) by @NiklasMM
 
+- **Brazilian foods have their own database** (Android): the Add Food search and the coach now read TACO (NEPA/UNICAMP, 597 foods) offline, so "arroz branco", "feijão carioca" and "pão francês" resolve to the cooked Brazilian values instead of a raw imported match. Toggle in Settings → Food & Entry.
+- **A last-resort web estimate** (Android): when Open Food Facts, USDA, Swiss and TACO all miss, the coach can search the web through Tavily (user's own free key) and propose a per-100 g estimate with the source link. Always labelled as an estimate, never as label data.
+
 ### Fixed
 
 - **Later today can be planned, not eaten** (Android): with meal planning on, logging or pasting a meal for a time later today now shows it as planned instead of already eaten. The meal becomes eaten when you tap Log now. Follows Codeberg [#204](https://codeberg.org/fitguy/Chompass/issues/204) by @cilgin
@@ -32,6 +35,8 @@ Style: entries follow the release-text style guide (maintainer-local, not publis
 - **Clearing a body-fat reading keeps the accuracy you typed** (Android): the Clear action now saves the accuracy value you entered instead of dropping it.
 
 - **Fixed Launcher Icon holds through dark mode** (Android): with the switch on, the home-screen tile now stays the brand icon when the system changes between light and dark mode, so it no longer swaps on its own and vanishes from launchers that react badly to a swap. Closes Codeberg [#221](https://codeberg.org/fitguy/Chompass/issues/221) by @debitux
+
+- **The coach stops mixing raw and cooked rice** (Android): "arroz branco" no longer returns the raw grain's ~358 kcal when the user means the cooked dish.
 
 ## [6.3.1] - 2026-12-02
 

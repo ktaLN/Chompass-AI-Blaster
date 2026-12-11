@@ -605,6 +605,10 @@ class PreferencesStore(private val appContext: Context) : NutritionSyncStore {
     suspend fun setFoodSearchUsdaEnabled(v: Boolean) = setFoodSearchUsdaEnabledImpl(v)
     val foodSearchSwissEnabled: Flow<Boolean> get() = foodSearchSwissEnabledImpl
     suspend fun setFoodSearchSwissEnabled(v: Boolean) = setFoodSearchSwissEnabledImpl(v)
+    val foodSearchTacoEnabled: Flow<Boolean> get() = foodSearchTacoEnabledImpl
+    suspend fun setFoodSearchTacoEnabled(v: Boolean) = setFoodSearchTacoEnabledImpl(v)
+    val webFoodSearchEnabled: Flow<Boolean> get() = webFoodSearchEnabledImpl
+    suspend fun setWebFoodSearchEnabled(v: Boolean) = setWebFoodSearchEnabledImpl(v)
     val selectedSpeechProvider: Flow<SpeechProvider> get() = selectedSpeechProviderImpl
     suspend fun setSelectedSpeechProvider(p: SpeechProvider) = setSelectedSpeechProviderImpl(p)
     fun selectedSpeechLanguage(provider: SpeechProvider): Flow<SpeechLanguage> = selectedSpeechLanguageImpl(provider)

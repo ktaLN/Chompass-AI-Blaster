@@ -52,7 +52,9 @@ import app.chompass.services.grounding.GroundedFoodEntryService
 import app.chompass.services.grounding.GroundedEntryFeature
 import app.chompass.services.grounding.PackResolver
 import app.chompass.services.grounding.SwissFoodIndex
+import app.chompass.services.grounding.TacoFoodIndex
 import app.chompass.services.grounding.UsdaFoodIndex
+import app.chompass.services.grounding.WebFoodSearch
 import app.chompass.services.health.HealthConnectManager
 import app.chompass.services.health.HealthConnectReadSync
 import app.chompass.services.health.HealthSyncWorker
@@ -352,8 +354,17 @@ class AppContainer(app: ChompassApp) {
         }
         SwissFoodIndex(appContext)
     }
+    val tacoFoodIndex: TacoFoodIndex by lazy(LazyThreadSafetyMode.NONE) {
+        check(TacoFoodIndex.assetAvailable(appContext)) {
+            "TACO SQLite missing from APK assets"
+        }
+        TacoFoodIndex(appContext)
+    }
+    val webFoodSearch: WebFoodSearch by lazy(LazyThreadSafetyMode.NONE) {
+        WebFoodSearch(prefs, keyStore)
+    }
     val foodDatabaseSearch: FoodDatabaseSearch by lazy(LazyThreadSafetyMode.NONE) {
-        FoodDatabaseSearch(prefs, usdaFoodIndex, swissFoodIndex)
+        FoodDatabaseSearch(prefs, usdaFoodIndex, swissFoodIndex, tacoFoodIndex, webFoodSearch)
     }
     val groundedFoodEntry: GroundedFoodEntryService by lazy(LazyThreadSafetyMode.NONE) {
         check(GroundedEntryFeature.ENABLED) {

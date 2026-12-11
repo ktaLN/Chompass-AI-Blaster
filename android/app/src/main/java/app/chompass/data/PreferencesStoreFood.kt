@@ -294,3 +294,17 @@ internal val PreferencesStore.foodSearchSwissEnabledImpl: Flow<Boolean>
 internal suspend fun PreferencesStore.setFoodSearchSwissEnabledImpl(v: Boolean) {
     dataStore.edit { it[Keys.FOOD_SEARCH_SWISS_ENABLED] = v }
 }
+
+internal val PreferencesStore.foodSearchTacoEnabledImpl: Flow<Boolean>
+    get() = dataStore.data.map { it[Keys.FOOD_SEARCH_TACO_ENABLED] ?: true }
+
+internal suspend fun PreferencesStore.setFoodSearchTacoEnabledImpl(v: Boolean) {
+    dataStore.edit { it[Keys.FOOD_SEARCH_TACO_ENABLED] = v }
+}
+
+internal val PreferencesStore.webFoodSearchEnabledImpl: Flow<Boolean>
+    get() = dataStore.data.map { it[Keys.WEB_FOOD_SEARCH_ENABLED] ?: true }
+
+internal suspend fun PreferencesStore.setWebFoodSearchEnabledImpl(v: Boolean) {
+    dataStore.edit { it[Keys.WEB_FOOD_SEARCH_ENABLED] = v }
+}
