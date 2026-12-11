@@ -48,9 +48,9 @@ data class CoachUiState(
     val error: String? = null,
     val errorRes: Int? = null,
     val suggestions: List<CoachPromptChip> = emptyList(),
-    /** A write action the coach proposed, awaiting explicit user confirmation.
-     *  At most one of these is non-null at a time. */
-    val pendingFood: FoodEntry? = null,
+    /** Write actions the coach proposed this turn, awaiting explicit confirmation.
+     *  Food can be several items (batch logging); weight/water at most one. */
+    val pendingFoods: List<FoodEntry> = emptyList(),
     val pendingWeight: WeightEntry? = null,
     val pendingWater: WaterEntry? = null,
 )
@@ -166,7 +166,7 @@ class CoachViewModel(private val container: AppContainer) : ViewModel() {
                 container.chatRepository.append(ChatMessage(role = ChatMessage.Role.ASSISTANT, content = result.reply.trim()))
                 _ui.value = _ui.value.copy(
                     sending = false,
-                    pendingFood = result.proposedFood,
+                    pendingFoods = result.proposedFoods,
                     pendingWeight = result.proposedWeight,
                     pendingWater = result.proposedWater,
                 )
@@ -191,31 +191,44 @@ class CoachViewModel(private val container: AppContainer) : ViewModel() {
         _ui.value = _ui.value.copy(error = null, errorRes = res)
     }
 
-    fun confirmPendingFood() {
-        val entry = _ui.value.pendingFood ?: return
+    fun confirmPendingFoods() {
+        val entries = _ui.value.pendingFoods
+        if (entries.isEmpty()) return
         viewModelScope.launch {
-            val unique = entry.copy(
-                name = disambiguateFoodName(
-                    entry.name,
-                    container.foodRepository.existingFoodIdentityKeys(),
-                )
-            )
-            container.foodRepository.addEntry(unique)
+            // Reserve names inside the batch too, so "arroz" twice becomes
+            // "arroz (2)" instead of two identical rows.
+            val known = container.foodRepository.existingFoodIdentityKeys().toMutableSet()
+            val saved = mutableListOf<FoodEntry>()
+            for (entry in entries) {
+                val unique = entry.copy(name = disambiguateFoodName(entry.name, known))
+                known += unique.name.lowercase()
+                container.foodRepository.addEntry(unique)
+                saved += unique
+            }
             val unit = EnergyUnit.fromStorage(container.prefs.energyUnit.first())
             val ctx = container.appContext
             val unitLabel = ctx.getString(if (unit == EnergyUnit.KJ) R.string.unit_kj else R.string.unit_kcal)
+            val summary = saved.joinToString(", ") {
+                "${it.name} (${EnergyFormat.quantity(it.calories, unit)} $unitLabel)"
+            }
+            val content = if (saved.size == 1) {
+                val one = saved.first()
+                ctx.getString(
+                    R.string.coach_logged_food,
+                    one.name,
+                    EnergyFormat.quantity(one.calories, unit).toString(),
+                    unitLabel,
+                )
+            } else {
+                ctx.getString(R.string.coach_logged_foods, saved.size, summary)
+            }
             container.chatRepository.append(
                 ChatMessage(
                     role = ChatMessage.Role.ASSISTANT,
-                    content = ctx.getString(
-                        R.string.coach_logged_food,
-                        unique.name,
-                        EnergyFormat.quantity(unique.calories, unit).toString(),
-                        unitLabel,
-                    ),
+                    content = content,
                 )
             )
-            _ui.value = _ui.value.copy(pendingFood = null)
+            _ui.value = _ui.value.copy(pendingFoods = emptyList())
         }
     }
 
@@ -262,7 +275,7 @@ class CoachViewModel(private val container: AppContainer) : ViewModel() {
                     content = container.appContext.getString(R.string.coach_logged_discard),
                 )
             )
-            _ui.value = _ui.value.copy(pendingFood = null, pendingWeight = null, pendingWater = null)
+            _ui.value = _ui.value.copy(pendingFoods = emptyList(), pendingWeight = null, pendingWater = null)
         }
     }
 

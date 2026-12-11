@@ -64,6 +64,14 @@ class CoachTools(
         private set
 
     /**
+     * Every food proposed in this turn, in call order. A turn that names several
+     * foods ("100 g de arroz, 100 g de pão e 100 g de chocolate") yields one
+     * entry here per `propose_log_food`, and the UI confirms them together.
+     * Weight/water keep using [lastProposal] (one per turn).
+     */
+    val lastFoodProposals: MutableList<FoodEntry> = mutableListOf()
+
+    /**
      * Candidates returned by the last `search_food_app` call, keyed by the
      * opaque `id` handed to the model. `propose_log_food` resolves a pick back
      * to a real row here; the cache also makes a repeated identical search in
@@ -378,6 +386,7 @@ class CoachTools(
                 )
             val entry = entryFromCandidate(result, grams, mealType)
             lastProposal = CoachProposal.Food(entry)
+            lastFoodProposals += entry
             return proposalJson(
                 entry,
                 estimated = result.sourceKind == NutrientSourceKind.MODEL_ESTIMATE,
@@ -401,6 +410,7 @@ class CoachTools(
                 )
             )
         lastProposal = CoachProposal.Food(entry)
+        lastFoodProposals += entry
         return proposalJson(entry, estimated = true)
     }
 
@@ -493,6 +503,7 @@ class CoachTools(
             ),
         )
         lastProposal = CoachProposal.Food(entry)
+        lastFoodProposals += entry
         return proposalJson(entry, estimated = estimated)
     }
 

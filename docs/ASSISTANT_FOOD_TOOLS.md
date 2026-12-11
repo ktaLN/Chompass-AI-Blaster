@@ -9,7 +9,8 @@ estimating macros in its head. Three tools matter:
 - `create_custom_food` — proposes a custom food from label data the user gave.
   Nothing is saved until the user confirms the review card.
 - `propose_log_food` — takes the picked `food_id` + `quantity_grams` and does
-  the arithmetic in the app from the candidate's per-100 g values.
+  the arithmetic in the app from the candidate's per-100 g values. Call it once
+  per food; several calls in one turn become one confirmation card.
 
 ## Sources and trust order
 

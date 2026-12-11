@@ -19,6 +19,7 @@ Style: entries follow the release-text style guide (maintainer-local, not publis
 
 - **Brazilian foods have their own database** (Android): the Add Food search and the coach now read TACO (NEPA/UNICAMP, 597 foods) offline, so "arroz branco", "feijão carioca" and "pão francês" resolve to the cooked Brazilian values instead of a raw imported match. Toggle in Settings → Food & Entry.
 - **A last-resort web estimate** (Android): when Open Food Facts, USDA, Swiss and TACO all miss, the coach can search the web through Tavily (user's own free key) and propose a per-100 g estimate with the source link. Always labelled as an estimate, never as label data.
+- **The coach logs several foods at once** (Android): say "100 g de arroz, 100 g de pão e 100 g de chocolate" and the coach prepares one confirmation with all three items and the total kcal, instead of one card per food.
 
 ### Fixed
 

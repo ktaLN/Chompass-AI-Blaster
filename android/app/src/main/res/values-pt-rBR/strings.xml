@@ -929,6 +929,10 @@
     <string name="cd_set_meal_start">Definir horário de início</string>
 
     <string name="coach_confirm_log_food_summary">%1$s: %2$s (proteína %3$s, carboidratos %4$s, gordura %5$s)</string>
+    <string name="coach_confirm_log_foods_title">Registrar %1$d alimentos?</string>
+    <string name="coach_confirm_log_foods_item">%1$s — %2$s</string>
+    <string name="coach_confirm_log_foods_total">Total: %1$s</string>
+    <string name="coach_logged_foods">Registrados %1$d alimentos: %2$s.</string>
     <string name="coach_logged_food">Registrado: %1$s (%2$s %3$s).</string>
     <string name="coach_logged_weight">Peso registrado: %1$s kg.</string>
     <string name="coach_logged_water">Água registrada: %1$d ml.</string>

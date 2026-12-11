@@ -304,7 +304,7 @@ fun CoachScreen(container: AppContainer) {
         )
     }
 
-    ui.pendingFood?.let { entry ->
+    ui.pendingFoods.singleOrNull()?.let { entry ->
         ChompassDialog(onDismissRequest = { vm.discardPending() }) {
             Text(stringResource(R.string.coach_confirm_log_food_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
@@ -320,7 +320,39 @@ fun CoachScreen(container: AppContainer) {
             )
             ChompassDialogActions(
                 primaryText = stringResource(R.string.action_log),
-                onPrimary = { vm.confirmPendingFood() },
+                onPrimary = { vm.confirmPendingFoods() },
+                dismissText = stringResource(R.string.action_cancel),
+                onDismiss = { vm.discardPending() }
+            )
+        }
+    }
+
+    if (ui.pendingFoods.size > 1) {
+        ChompassDialog(onDismissRequest = { vm.discardPending() }) {
+            Text(
+                stringResource(R.string.coach_confirm_log_foods_title, ui.pendingFoods.size),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Column {
+                ui.pendingFoods.forEach { entry ->
+                    Text(
+                        stringResource(R.string.coach_confirm_log_foods_item, entry.name, energyText(entry.calories)),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            Text(
+                stringResource(
+                    R.string.coach_confirm_log_foods_total,
+                    energyText(ui.pendingFoods.sumOf { it.calories }),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            ChompassDialogActions(
+                primaryText = stringResource(R.string.action_log),
+                onPrimary = { vm.confirmPendingFoods() },
                 dismissText = stringResource(R.string.action_cancel),
                 onDismiss = { vm.discardPending() }
             )
