@@ -40,7 +40,7 @@ class CoachBatchProposalTest {
         weights = emptyList(),
         bodyFats = emptyList(),
         foods = emptyList(),
-        foodAnalysisService = FoodAnalysisService(PreferencesStore(context)),
+        foodAnalysisService = FoodAnalysisService(PreferencesStore(context), keyLookup = { "test-key" }),
         searchCache = cache,
     )
 

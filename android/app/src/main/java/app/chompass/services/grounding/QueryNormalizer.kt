@@ -88,6 +88,7 @@ object QueryNormalizer {
         "farinha" to "flour", "acucar" to "sugar", "sal" to "salt",
         "azeite" to "olive oil", "oleo" to "oil", "manteiga" to "butter",
         "margarina" to "margarine", "iogurte" to "yogurt", "aveia" to "oats",
+        "maionese" to "mayonnaise",
         "milho" to "corn", "trigo" to "wheat", "massa" to "pasta",
         "macarrao" to "pasta", "bolo" to "cake", "biscoito" to "cookie",
         "chocolate" to "chocolate", "cafe" to "coffee", "suco" to "juice",
