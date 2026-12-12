@@ -129,8 +129,6 @@ class WebFoodSearch(
                 }
                 if (item.content.isNotEmpty()) snippets += "${item.title} — ${item.url}\n${item.content}"
             }
-            // One variant that produced values is enough; the second costs a call.
-            if (samples.isNotEmpty()) break
         }
 
         val distinct = samples.distinctBy { it.url }
@@ -162,13 +160,6 @@ class WebFoodSearch(
         highKcalPer100g = null,
         snippets = emptyList(),
     )
-
-    /** Search variants a person would try, plain first. */
-    internal fun queryVariants(query: String): List<String> = listOfNotNull(
-        query,
-        "$query calorias por 100 g",
-        "valor nutricional $query tabela".takeIf { !query.contains("kcal", ignoreCase = true) },
-    ).take(2)
 
     /** One Tavily call; null when the request failed (vs. an empty result list). */
     private suspend fun fetch(query: String, limit: Int): List<RawItem>? {
@@ -220,6 +211,13 @@ class WebFoodSearch(
         const val ENDPOINT = "https://api.tavily.com/search"
 
         private val JSON = "application/json; charset=utf-8".toMediaType()
+
+        /** Search variants a person would try, plain first. */
+        internal fun queryVariants(query: String): List<String> = listOfNotNull(
+            query,
+            "$query calorias por 100 g",
+            "valor nutricional $query tabela".takeIf { !query.contains("kcal", ignoreCase = true) },
+        ).take(2)
 
         private val KCAL = Regex("""(\d{1,4}(?:[.,]\d+)?)\s*(?:kcal|calorias)""", RegexOption.IGNORE_CASE)
         // Portuguese puts the number before the nutrient ("2,5 g de proteína");
