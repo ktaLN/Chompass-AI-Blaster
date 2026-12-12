@@ -18,6 +18,7 @@ class TacoAliasesTest {
         assertEquals(listOf("mandioca"), TacoAliases.tokenize("aipim"))
         assertEquals(listOf("biscoito"), TacoAliases.tokenize("bolacha"))
         assertEquals(listOf("tangerina"), TacoAliases.tokenize("mexerica"))
+        assertEquals(listOf("quibe"), TacoAliases.tokenize("kibe"))
     }
 
     @Test

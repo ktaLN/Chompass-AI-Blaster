@@ -37,6 +37,12 @@ data class DatabaseSearchResult(
     val datasetVersion: String? = null,
     /** Set only for web estimates: the page the numbers came from. */
     val sourceUrl: String? = null,
+    /** Every page that fed a web estimate, best first. */
+    val sourceUrls: List<String> = emptyList(),
+    /** Low/high of the web samples behind [caloriesPerServing], when aggregated. */
+    val rangeLowPer100g: Double? = null,
+    val rangeHighPer100g: Double? = null,
+    val sampleCount: Int = 0,
     val matchScore: Double = 0.0,
 ) {
     val displayCalories: Int get() = (caloriesPerServing ?: 0.0).let { round(it).toInt() }
@@ -116,20 +122,28 @@ data class DatabaseSearchResult(
             )
         }
 
-        /** Web estimate: per-100 g numbers, tagged with the page URL. */
-        fun fromWeb(hit: WebFoodHit): DatabaseSearchResult = DatabaseSearchResult(
-            sourceKind = NutrientSourceKind.MODEL_ESTIMATE,
-            sourceId = hit.sourceId(),
-            name = hit.title,
-            servingGrams = 100.0,
-            caloriesPerServing = hit.kcalPer100g,
-            proteinPerServing = hit.proteinPer100g,
-            carbsPerServing = hit.carbsPer100g,
-            fatPerServing = hit.fatPer100g,
-            sourceUrl = hit.url,
-            datasetVersion = "tavily-web",
-            matchScore = 0.0,
-        )
+        /** Web estimate: median of the pages that stated per-100 g values. */
+        fun fromWebResearch(research: WebFoodSearch.Research): DatabaseSearchResult? {
+            val kcal = research.medianKcalPer100g ?: return null
+            val sources = research.samples.map { it.url }
+            return DatabaseSearchResult(
+                sourceKind = NutrientSourceKind.MODEL_ESTIMATE,
+                sourceId = "web-median:" + research.query.lowercase(),
+                name = research.query,
+                servingGrams = 100.0,
+                caloriesPerServing = kcal,
+                proteinPerServing = research.medianProteinPer100g,
+                carbsPerServing = research.medianCarbsPer100g,
+                fatPerServing = research.medianFatPer100g,
+                sourceUrl = sources.firstOrNull(),
+                sourceUrls = sources,
+                rangeLowPer100g = research.lowKcalPer100g,
+                rangeHighPer100g = research.highKcalPer100g,
+                sampleCount = research.samples.size,
+                datasetVersion = "tavily-web",
+                matchScore = 0.0,
+            )
+        }
     }
 }
 
@@ -353,16 +367,16 @@ class FoodDatabaseSearch(
     }
 
     /**
-     * Web-estimate fallback (Tavily). Callers run this only after every
-     * database source returned nothing, and must present the URL and the
-     * "estimate" label. Returns an empty outcome when the toggle is off or the
-     * leg is not wired.
+     * Web-research fallback (Tavily). Callers run this only when no bundled
+     * table has a plausible match, and must present the median, the range and
+     * the sources as an estimate. Null when the toggle is off, no key is set,
+     * or the leg is not wired.
      */
-    suspend fun searchWeb(query: String, limit: Int = 5): WebFoodSearch.Outcome {
-        val web = webSearch ?: return WebFoodSearch.Outcome(emptyList(), emptyList())
-        if (!prefs.webFoodSearchEnabled.first()) return WebFoodSearch.Outcome(emptyList(), emptyList())
-        val outcome = withContext(Dispatchers.IO) { web.search(query, limit) }
-        return outcome.copy(hits = outcome.hits.take(limit))
+    suspend fun researchWeb(query: String, limit: Int = 8): WebFoodSearch.Research? {
+        val web = webSearch ?: return null
+        if (!prefs.webFoodSearchEnabled.first()) return null
+        if (web.apiKey() == null) return null
+        return withContext(Dispatchers.IO) { web.research(query, limit) }
     }
 
     /**
@@ -419,7 +433,7 @@ class FoodDatabaseSearch(
             NutrientSourceKind.OPEN_FOOD_FACTS to 20.0,
             NutrientSourceKind.USDA to 28.0,
             NutrientSourceKind.SWISS to 20.0,
-            NutrientSourceKind.TACO to 24.0,
+            NutrientSourceKind.TACO to 12.0,
         )
 
         /** Keep the better-scored row when the same source id arrives twice. */

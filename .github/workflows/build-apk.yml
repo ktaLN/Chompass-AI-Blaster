@@ -49,9 +49,16 @@ jobs:
         working-directory: android
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Unit tests (coach food math)
+      - name: Unit tests (coach + food grounding)
         working-directory: android
-        run: ./gradlew :app:testDebugUnitTest --tests "app.chompass.services.ai.CoachFoodMathTest" --no-daemon --stacktrace
+        run: >
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+          --tests "app.chompass.services.ai.CoachFoodMathTest"
+          --tests "app.chompass.services.ai.CoachBatchProposalTest"
+          --tests "app.chompass.services.grounding.WebFoodSearchParsingTest"
+          --tests "app.chompass.services.grounding.TacoAliasesTest"
+          --tests "app.chompass.services.grounding.TacoFoodIndexTest"
+          --tests "app.chompass.services.grounding.QueryNormalizerPortugueseTest"
 
       - name: Show signing certificate
         working-directory: android

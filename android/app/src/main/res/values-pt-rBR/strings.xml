@@ -1042,7 +1042,7 @@
     <string name="food_search_source_swiss">Suíço</string>
     <string name="food_search_source_taco">TACO (Brasil)</string>
     <string name="food_search_source_web">Estimativa da web (Tavily)</string>
-    <string name="food_search_web_footnote">Usada só quando nenhum banco encontra o alimento. O resultado é estimativa com link da fonte, nunca dado de rótulo.</string>
+    <string name="food_search_web_footnote">Usada só quando nenhum banco encontra o alimento. O coach faz a mediana das páginas que informam valores por 100 g, mostra a faixa e cita as fontes. Sempre estimativa, nunca dado de rótulo.</string>
     <string name="settings_tavily_key_label">Chave da API Tavily</string>
     <string name="settings_tavily_key_placeholder">tvly-… (grátis em tavily.com)</string>
     <string name="settings_tavily_key_saved">Chave salva.</string>

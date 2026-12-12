@@ -38,6 +38,7 @@ object TacoAliases {
         "macaxeira" to "mandioca",
         "mexerica" to "tangerina",
         "bergamota" to "tangerina",
+        "kibe" to "quibe",
         "mucarela" to "mussarela",
         "moido" to "moida",
         // TACO stores `preparo` in the masculine ("cozido"), even for feminine

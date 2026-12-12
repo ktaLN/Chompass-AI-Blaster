@@ -5,7 +5,10 @@ estimating macros in its head. Three tools matter:
 
 - `search_food_app` — read-only. Searches Open Food Facts (live) plus the
   bundled USDA, Swiss and TACO indexes and returns per-100 g candidates with
-  `source` (`app_db`, `off_search`) and, for web hits, `source_url`.
+  `source` (`app_db`, `off_search`). When no bundled table matches the food, it
+  also researches the web and returns one `web_estimate` candidate: the median
+  of every page that stated per-100 g values, with `kcal_per_100g_range`,
+  `source_urls` and `sample_count`.
 - `create_custom_food` — proposes a custom food from label data the user gave.
   Nothing is saved until the user confirms the review card.
 - `propose_log_food` — takes the picked `food_id` + `quantity_grams` and does

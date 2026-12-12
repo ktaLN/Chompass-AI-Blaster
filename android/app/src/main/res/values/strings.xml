@@ -471,7 +471,7 @@
     <string name="food_search_source_swiss">Swiss</string>
     <string name="food_search_source_taco">TACO (Brazil)</string>
     <string name="food_search_source_web">Web estimate (Tavily)</string>
-    <string name="food_search_web_footnote">Used only when no database matches. Results are estimates with a source link, never label data.</string>
+    <string name="food_search_web_footnote">Used only when no database matches. The coach averages the pages that state per-100 g values, shows the range and links the sources. Always an estimate, never label data.</string>
     <string name="settings_tavily_key_label">Tavily API key</string>
     <string name="settings_tavily_key_placeholder">tvly-… (free at tavily.com)</string>
     <string name="settings_tavily_key_saved">Key saved.</string>

@@ -11,7 +11,8 @@ import app.chompass.models.WaterEntry
 import app.chompass.models.WeightEntry
 import app.chompass.services.grounding.DatabaseSearchResult
 import app.chompass.services.grounding.FoodDatabaseSearch
-import app.chompass.services.grounding.WebFoodSearch
+import app.chompass.services.grounding.QueryNormalizer
+import app.chompass.services.grounding.TacoAliases
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -59,7 +60,7 @@ class CoachTools(
     private val searchCache: MutableMap<String, DatabaseSearchResult> = LinkedHashMap(),
 ) {
     /** Set by the most recent `propose_log_*` call in the current turn, if any.
-     *  Capped at one pending proposal per turn — a later call simply replaces it. */
+     *  Weight/water keep one per turn; food is accumulated in [lastFoodProposals]. */
     var lastProposal: CoachProposal? = null
         private set
 
@@ -74,11 +75,11 @@ class CoachTools(
     /**
      * Candidates returned by the last `search_food_app` call, keyed by the
      * opaque `id` handed to the model. `propose_log_food` resolves a pick back
-     * to a real row here; the cache also makes a repeated identical search in
-     * the same turn free (Prompt: "two equal calls reuse the result").
+     * to a real row here. The full response is kept too, so an identical
+     * search later in the session is free and keeps the web note/snippets.
      */
     private var lastSearchQuery: String? = null
-    private var lastSearchIds: List<String> = emptyList()
+    private var lastSearchResponse: String? = null
 
     suspend fun execute(name: String, args: JSONObject): String = when (name) {
         "get_data_summary" -> getDataSummary()
@@ -245,8 +246,10 @@ class CoachTools(
     // MARK: - Food database search (read-only)
 
     /**
-     * Search the app's own food databases (Open Food Facts live + bundled USDA
-     * and Swiss offline indexes) and return normalized *per-100 g* candidates.
+     * Search the app's food databases (Open Food Facts live + bundled USDA,
+     * Swiss and TACO offline indexes) and return normalized *per-100 g*
+     * candidates. When no row names the requested food, research the web and
+     * add a single `web_estimate` candidate (median + range + sources).
      * The model must present these and let the user pick; it must never invent
      * macros for an item that exists here. Returns an empty list (not an error)
      * when nothing matches, so the model can offer a custom food instead.
@@ -254,18 +257,12 @@ class CoachTools(
     private suspend fun searchFoodApp(args: JSONObject): String {
         val query = args.optString("query").trim()
         if (query.isEmpty()) return jsonError("search_food_app requires a non-empty 'query'.")
-        val limit = args.optInt("limit", 5).coerceIn(1, 20)
+        val limit = args.optInt("limit", 8).coerceIn(1, 20)
         val search = foodSearch
             ?: return JSONObject().put("query", query).put("candidates", JSONArray()).toString()
 
-        // Reuse the previous result for an identical query in the same turn.
-        if (query == lastSearchQuery && lastSearchIds.isNotEmpty()) {
-            val cached = JSONArray()
-            for (id in lastSearchIds) {
-                searchCache[id]?.let { cached.put(candidateJson(id, it)) }
-            }
-            return JSONObject().put("query", query).put("candidates", cached).toString()
-        }
+        // Reuse the previous result for an identical query in the same session.
+        if (query == lastSearchQuery) lastSearchResponse?.let { return it }
 
         val results = try {
             search.search(
@@ -286,41 +283,55 @@ class CoachTools(
                 .toString()
         }
 
-        // Last resort: every database missed, so ask the web (Tavily) for a
-        // per-100 g estimate. Always marked estimated + URL — never a label.
+        // Keep only rows that name the food the user asked for. A result that
+        // only shares "frango" (coxinha, empada for an empadão) is a different
+        // dish; the web research below is the honest source for it.
         var webSnippets: List<String> = emptyList()
-        val candidates = results.toMutableList()
-        if (results.isEmpty()) {
-            val outcome = try {
-                search.searchWeb(query, limit = 3)
+        var webNote: String? = null
+        val candidates = results.filter { matchesQueryHead(it, query) }.toMutableList()
+        if (candidates.isEmpty()) {
+            val research = try {
+                search.researchWeb(query, limit = 8)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                WebFoodSearch.Outcome(emptyList(), emptyList(), unreachable = true)
+                null
             }
-            webSnippets = outcome.snippets
-            candidates += outcome.hits.map(DatabaseSearchResult::fromWeb)
+            if (research != null && research.samples.isNotEmpty()) {
+                webSnippets = research.snippets
+                DatabaseSearchResult.fromWebResearch(research)?.let { candidates.add(0, it) }
+                webNote = "No bundled database matched. The candidate with source \"web_estimate\" is the median of " +
+                    "${research.samples.size} web page(s), range " +
+                    "${research.lowKcalPer100g?.roundToInt()}–${research.highKcalPer100g?.roundToInt()} kcal/100 g. " +
+                    "Present it as an estimate, state the range and cite the source_urls; never as label data."
+            } else if (research != null) {
+                webNote = if (research.unreachable) {
+                    "The web lookup failed (network error or invalid Tavily key). Do not invent macros: say the " +
+                        "lookup is unavailable right now and offer create_custom_food with the label values."
+                } else {
+                    "No bundled database or web source matched. Do not invent macros: say the item has no " +
+                        "reliable source and offer create_custom_food with the user's label values."
+                }
+            } else {
+                webNote = "No bundled database matched, and web research is off or has no Tavily key. Do not invent " +
+                    "macros: say there is no reliable source for this item and offer create_custom_food with the " +
+                    "label values the user provides."
+            }
         }
 
-        searchCache.clear()
-        lastSearchIds = emptyList()
         val arr = JSONArray()
         for (r in candidates) {
             val id = candidateId(r)
             searchCache[id] = r
             arr.put(candidateJson(id, r))
         }
-        lastSearchQuery = query
-        lastSearchIds = searchCache.keys.toList()
-        return JSONObject().put("query", query).put("candidates", arr).apply {
-            if (webSnippets.isNotEmpty()) {
-                put("web_snippets", JSONArray(webSnippets))
-                put(
-                    "note",
-                    "No database matched. These are web estimates; present them as estimates with their source_url, never as label data.",
-                )
-            }
+        val payload = JSONObject().put("query", query).put("candidates", arr).apply {
+            if (webSnippets.isNotEmpty()) put("web_snippets", JSONArray(webSnippets))
+            if (webNote != null) put("note", webNote)
         }.toString()
+        lastSearchQuery = query
+        lastSearchResponse = payload
+        return payload
     }
 
     /** Opaque but stable id: source kind + source id, so a pick survives a turn. */
@@ -342,7 +353,41 @@ class CoachTools(
             put("fat_per_100g", per100(r.fatPerServing))
             put("source", if (r.sourceUrl != null) "web_estimate" else sourceLabel(r.sourceKind))
             if (r.sourceUrl != null) put("source_url", r.sourceUrl)
+            if (r.sourceUrls.size > 1) put("source_urls", JSONArray(r.sourceUrls))
+            if (r.sampleCount > 0) put("sample_count", r.sampleCount)
+            if (r.rangeLowPer100g != null && r.rangeHighPer100g != null) {
+                put(
+                    "kcal_per_100g_range",
+                    "${r.rangeLowPer100g.roundToInt()}–${r.rangeHighPer100g.roundToInt()}",
+                )
+                put("estimated", true)
+            }
         }
+    }
+
+    /**
+     * True when the *head* of the query (its first meaningful token: "empadão"
+     * in "empadão de frango") appears in at least one result name. A result that
+     * only shares a secondary word ("frango" → "Coxinha de frango") is not a
+     * match: the web fallback should run instead of handing the model a
+     * different dish.
+     */
+    internal fun hasPlausibleMatch(results: List<DatabaseSearchResult>, query: String): Boolean =
+        results.any { matchesQueryHead(it, query) }
+
+    private fun matchesQueryHead(result: DatabaseSearchResult, query: String): Boolean {
+        val queryTokens = (
+            TacoAliases.tokenize(query) + QueryNormalizer.normalizeTokens(query)
+            ).toSet()
+        if (queryTokens.isEmpty()) return true
+        val head = queryTokens.first()
+        val nameTokens = (
+            TacoAliases.tokenize(result.name) + QueryNormalizer.normalizeTokens(result.name) +
+                (result.brand?.let {
+                    TacoAliases.tokenize(it) + QueryNormalizer.normalizeTokens(it)
+                } ?: emptyList())
+            ).toSet()
+        return head in nameTokens
     }
 
     private fun sourceLabel(kind: NutrientSourceKind): String = when (kind) {
@@ -424,6 +469,7 @@ class CoachTools(
         // servingGrams is null the source already reported per-100 g (Swiss).
         val basisGrams = result.servingGrams
         val calories = CoachFoodMath.calories(result.caloriesPerServing, basisGrams, grams) ?: 0
+        val estimated = result.sourceKind == NutrientSourceKind.MODEL_ESTIMATE
         return FoodEntry(
             name = if (result.brand != null) "${result.name} (${result.brand})" else result.name,
             calories = calories,
@@ -440,8 +486,8 @@ class CoachTools(
                 nutrientBasis = NutrientBasis.PER_100G,
                 datasetVersion = result.datasetVersion,
                 retrievedAtEpochMs = System.currentTimeMillis(),
-                identityConfirmed = true,
-                portionConfirmed = true,
+                identityConfirmed = !estimated,
+                portionConfirmed = !estimated,
                 identityEvidence = result.sourceUrl,
             ),
         )
